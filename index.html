@@ -33,6 +33,10 @@ button:disabled{opacity:.5;cursor:default}
 <section>
 <h2>About you</h2>
 <label>Gemini API key (saved only on this device)<input id="key" type="password" autocomplete="off" placeholder="Paste your Gemini key"></label>
+<label>Writing tone<select id="tone" style="width:100%;font:inherit;padding:8px"><option>Plain and friendly</option><option>Professional</option><option>Storytelling</option><option>Hinglish, casual</option></select></label>
+<label>LinkedIn profile link<input id="link" type="url" placeholder="https://www.linkedin.com/in/your-name"></label>
+<div class="row"><button id="open">Open profile</button></div>
+<p style="font-size:.85rem;color:var(--mute);margin:4px 0">The link alone does not import details. Open the profile, save it as a PDF and upload it below.</p>
 <label>Upload your LinkedIn profile PDF<input id="pdf" type="file" accept="application/pdf"></label>
 <p id="pstat" role="status" style="font-size:.85rem;color:var(--mute);margin:4px 0">On your LinkedIn profile (computer), choose More or Resources, then Save to PDF. Then add your goal below.</p>
 <label>Profile text (filled from the PDF, or paste it)<textarea id="full" rows="5"></textarea></label>
@@ -50,18 +54,46 @@ button:disabled{opacity:.5;cursor:default}
 <p id="status"></p>
 <label>Add event photos or notification screenshots (up to 4)<input id="img" type="file" accept="image/png,image/jpeg,image/webp" multiple></label>
 <textarea id="q" rows="3" aria-label="Message to your agent" placeholder="e.g. Write a post about what I learned from my last project"></textarea>
-<div class="row"><button class="go" id="send">Send</button><button id="stop" hidden>Stop</button><button id="clear">Clear chat</button></div>
+<div class="row"><button class="go" id="send">Send</button><button id="mic">Speak</button><button id="stop" hidden>Stop</button><button id="clear">Clear chat</button></div>
+<h2>Post workshop</h2>
+<textarea id="draft" rows="8" aria-label="Your post draft" placeholder="Paste or write your post here"></textarea>
+<div id="check" style="color:var(--mute);font-size:.9rem;white-space:pre-line"></div>
+<div class="row"><button id="keep">Save draft</button><button id="share">Share or copy</button></div>
+<div id="saved"></div>
+<h2>Content planner</h2>
+<div class="row"><input id="pdate" type="date" aria-label="Date" style="width:auto"><input id="ptext" aria-label="Post idea" placeholder="Post idea" style="flex:1;width:auto"><button id="padd">Add</button></div>
+<div id="plan"></div>
+<h2>Results tracker</h2>
+<div class="row"><input id="views" type="number" min="0" placeholder="Profile views" style="width:9em"><input id="foll" type="number" min="0" placeholder="Followers" style="width:9em"><button id="sadd">Log today</button></div>
+<div id="stats"></div>
+<h2>Your data</h2>
+<div class="row"><button id="backup">Download backup</button><label style="margin:0">Restore backup<input id="restore" type="file" accept=".json"></label></div>
 </section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script>
-const $=id=>document.getElementById(id),F=['full','role','goal','aud','skills','about','hrs'];
+const $=id=>document.getElementById(id),F=['link','tone','full','role','goal','aud','skills','about','hrs'];
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const prof=load('prof')||{};let hist=load('hist')||[],ai=null,ctl=null;
-F.forEach(f=>{$(f).value=prof[f]||'';$(f).oninput=()=>{prof[f]=$(f).value;save('prof',prof)}});
+F.forEach(f=>{$(f).value=prof[f]||(f==='tone'?'Plain and friendly':'');$(f).oninput=()=>{prof[f]=$(f).value;save('prof',prof)}});
 const TASKS={
+'Headline ideas':'Give 8 headline options under 220 characters.',
+'Rewrite draft':'Rewrite the post in my notes so it is clearer and stronger without adding facts.',
+'Shorter version':'Make the post in my notes half as long.',
+'Project showcase':'Turn the project in my notes into a post: problem, what I did, what I learned. Ask for missing facts.',
+'Job post match':'Compare the job description in my notes with my profile: matches, gaps and honest edits.',
+'Interview practice':'Ask me one interview question for my goal at a time and give feedback.',
+'Skill gap plan':'List the skills my goal needs that my profile lacks, with a small practice project for each.',
+'Certificate post':'Draft a post about the certificate or achievement in my notes, without exaggeration.',
+'Follow-up message':'Draft a short, polite follow-up message. Use my notes.',
+'Thank you note':'Draft a short thank you message. Use my notes.',
+'5 opening lines':'Write 5 different first lines for my next post, each under 150 characters, from real experience only. Use my notes if given.',
+'Carousel outline':'Outline a document carousel of up to 8 slides teaching one thing I really know, with slide text and a caption.',
+'Reply to a comment':'Draft 3 short, genuine replies to the comment in my notes. If there is none, ask me for it.',
+'Recruiter message':'Draft a short, honest message to a recruiter or hiring manager for my goal. Use [brackets] for unknown details.',
+'Content ideas':'Give 10 post ideas tied to two consistent topics that my profile supports.',
 'Post from my photo':'Using the attached photos and my description, draft a LinkedIn post: 2 opening line options, the post, a short alternative caption, up to 5 hashtags, alt text for each photo, and the best photo order. Do not guess names, places or facts; use [brackets] or ask.',
 'Summarise notifications':'Summarise the notifications in the attached screenshots: what needs a reply first, who to thank or connect with, what can be ignored, and draft short replies. Only report what is visible.',
 'Growth post':'Draft one post likely to start real conversation and strengthen my profile, based only on my goal, audience and real experience. Include a strong first line, a genuine question at the end, up to 5 hashtags and one line on why it should work. No engagement bait.',
@@ -75,7 +107,32 @@ Do the right thing: never invent achievements, numbers, stories or testimonials;
 Be concrete and short. Plain text, no markdown symbols. Reply in the user's language.`;
 function add(m){const d=document.createElement('div');d.className='msg'+(m.role==='user'?' me':'');const p=document.createElement('p');p.textContent=m.content;d.append(p);
 if(m.role!=='user'){const b=document.createElement('button');b.textContent='Copy';b.onclick=async()=>{try{await navigator.clipboard.writeText(p.textContent);b.textContent='Copied'}catch(e){b.textContent='Select the text to copy'}};d.append(b)}
+if(m.role!=='user'){const u=document.createElement('button');u.textContent='Open in workshop';u.onclick=()=>{$('draft').value=p.textContent;check();$('draft').scrollIntoView()};d.append(' ',u)}
 $('log').append(d);return p}
+let drafts=load('drafts')||[];
+function check(){const t=$('draft').value,first=t.split('\n')[0],tags=(t.match(/#[\p{L}\p{N}_]+/gu)||[]).length,n=[t.length+' of 3000 characters'];
+if(t.length>3000)n.push('Too long for a LinkedIn post.');if(first.length>150)n.push('Shorten the first line so it is not cut off early.');
+if(tags>5)n.push('Use fewer hashtags (5 at most).');if(/https?:\/\//i.test(t))n.push('Links in the post may reduce reach.');
+if(/comment (yes|below)|like if|repost if|tag someone/i.test(t))n.push('Remove the engagement bait.');if(/\[[^\]]*\]/.test(t))n.push('Fill in the [brackets] before posting.');
+$('check').textContent=n.join('\n')}
+function list(){$('saved').textContent='';drafts.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const o=document.createElement('button');o.textContent=t.slice(0,40);o.onclick=()=>{$('draft').value=t;check()};const x=document.createElement('button');x.textContent='Delete';x.onclick=()=>{drafts.splice(i,1);save('drafts',drafts);list()};row.append(o,x);$('saved').append(row)})}
+$('open').onclick=()=>{let v=$('link').value.trim();if(v&&!/^https?:/i.test(v))v='https://'+v;
+if(/^https:\/\/([a-z]+\.)?linkedin\.com\/in\//i.test(v))window.open(v,'_blank','noopener');else $('pstat').textContent='Enter a link like linkedin.com/in/your-name'};
+let plan=load('plan')||[],stats=load('stats')||[];
+function item(box,text,del){const d=document.createElement('div');d.className='row';const t=document.createElement('span');t.textContent=text;d.append(t);if(del){const x=document.createElement('button');x.textContent='Done';x.onclick=del;d.append(x)}$(box).append(d)}
+function showPlan(){$('plan').textContent='';plan.forEach((v,i)=>item('plan',v.d+': '+v.t,()=>{plan.splice(i,1);save('plan',plan);showPlan()}))}
+function showStats(){$('stats').textContent='';stats.slice(-8).forEach((v,i,a)=>{const q=a[i-1],ch=k=>q&&v[k]!==''&&q[k]!==''?' ('+(v[k]-q[k]>=0?'+':'')+(v[k]-q[k])+')':'';item('stats',v.d+': views '+(v.v||'-')+ch('v')+', followers '+(v.f||'-')+ch('f'))})}
+$('padd').onclick=()=>{const d=$('pdate').value,t=$('ptext').value.trim();if(!d||!t)return;plan.push({d,t});plan.sort((a,b)=>a.d.localeCompare(b.d));save('plan',plan);$('ptext').value='';showPlan()};
+$('sadd').onclick=()=>{const v=$('views').value,f=$('foll').value;if(!v&&!f)return;const d=new Date().toLocaleDateString('en-CA');stats=stats.filter(x=>x.d!==d).concat({d,v,f}).slice(-60);save('stats',stats);$('views').value=$('foll').value='';showStats()};
+showPlan();showStats();
+const KEYS=['prof','hist','drafts','plan','stats'];
+$('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.fromEntries(KEYS.map(k=>[k,load(k)])))],{type:'application/json'}));a.download='linkedin-agent-backup.json';a.click()};
+$('restore').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());KEYS.forEach(k=>{if(d[k])save(k,d[k])});location.reload()}catch(x){$('status').textContent='That backup file could not be read.'}};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR)$('mic').hidden=true;else $('mic').onclick=()=>{const rec=new SR();rec.lang='en-IN';rec.onresult=e=>{$('q').value+=($('q').value?' ':'')+e.results[0][0].transcript};rec.onerror=()=>{$('status').textContent='Voice typing did not work. Check microphone permission.'};rec.start()};
+$('draft').oninput=check;check();list();
+$('keep').onclick=()=>{const t=$('draft').value.trim();if(!t||drafts.includes(t))return;drafts.unshift(t);drafts=drafts.slice(0,30);save('drafts',drafts);list()};
+$('share').onclick=async()=>{const t=$('draft').value;if(!t)return;try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);$('check').textContent='Copied.'}}catch(e){}};
 hist.forEach(add);
 $('pdf').onchange=async e=>{const file=e.target.files[0];if(!file)return;const s=$('pstat');s.textContent='Reading your PDF…';
 try{const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;let t='';
