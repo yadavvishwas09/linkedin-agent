@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LinkedIn growth agent</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0b6e5f">
+<meta name="claude:search" content="A LinkedIn marketing agent. You enter your profile and goal, then chat or tap tasks to get a profile rewrite, a weekly content plan, post drafts and comment ideas. A simple two-column chat workspace.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#12233d;--mute:#546581;--line:#cdd7e4;--acc:#0b6e5f;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a2b;--card:#172640;--ink:#e8eef7;--mute:#9fb0c9;--line:#2c3f5f;--acc:#5fd0ba;--on:#08231e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a2b;--card:#172640;--ink:#e8eef7;--mute:#9fb0c9;--line:#2c3f5f;--acc:#5fd0ba;--on:#08231e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:20px;display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+h1{grid-column:1/-1;margin:0;font:700 2rem/1.15 'Bricolage Grotesque',system-ui,sans-serif}
+h2{font:500 1.15rem 'Bricolage Grotesque',system-ui,sans-serif;margin:0 0 4px}
+label{display:block;margin-top:10px;font-size:.9rem;color:var(--mute)}
+input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px}
+button{font:inherit;cursor:pointer;border:1px solid var(--acc);background:none;color:var(--ink);border-radius:6px;padding:7px 12px}
+button.go{background:var(--acc);color:var(--on)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.msg{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
+.msg p{white-space:pre-wrap;margin:0}
+.me{margin-left:15%;border-color:var(--acc)}
+.msg button{margin-top:8px;font-size:.85rem}
+#status{color:var(--mute);min-height:1.5em;margin:4px 0}
+</style></head><body>
+<main>
+<h1>Your LinkedIn growth agent</h1>
+<section>
+<h2>About you</h2>
+<label>Claude API key (saved only on this device)<input id="key" type="password" autocomplete="off" placeholder="sk-ant-..."></label>
+<label>Upload your LinkedIn profile PDF<input id="pdf" type="file" accept="application/pdf"></label>
+<p id="pstat" role="status" style="font-size:.85rem;color:var(--mute);margin:4px 0">On your LinkedIn profile (computer), choose More or Resources, then Save to PDF. Then add your goal below.</p>
+<label>Profile text (filled from the PDF, or paste it)<textarea id="full" rows="5"></textarea></label>
+<label>Current headline or role<input id="role" placeholder="e.g. Final-year BCA student"></label>
+<label>Your goal<input id="goal" placeholder="e.g. Get a data analyst job"></label>
+<label>Who you want to reach<input id="aud" placeholder="e.g. Recruiters, analytics managers"></label>
+<label>Skills, projects, real achievements<textarea id="skills" rows="3"></textarea></label>
+<label>Paste your About section (optional)<textarea id="about" rows="4"></textarea></label>
+<label>Hours per week for LinkedIn<input id="hrs" placeholder="e.g. 3"></label>
+</section>
+<section>
+<h2>Ask your agent</h2>
+<div class="row" id="tasks"></div>
+<div id="log" aria-live="polite"></div>
+<p id="status"></p>
+<label>Add event photos or notification screenshots (up to 4)<input id="img" type="file" accept="image/png,image/jpeg,image/webp" multiple></label>
+<textarea id="q" rows="3" aria-label="Message to your agent" placeholder="e.g. Write a post about what I learned from my last project"></textarea>
+<div class="row"><button class="go" id="send">Send</button><button id="stop" hidden>Stop</button><button id="clear">Clear chat</button></div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),F=['full','role','goal','aud','skills','about','hrs'];
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const prof=load('prof')||{};let hist=load('hist')||[],ai=null,ctl=null;
+F.forEach(f=>{$(f).value=prof[f]||'';$(f).oninput=()=>{prof[f]=$(f).value;save('prof',prof)}});
+const TASKS={
+'Post from my photo':'Using the attached photos and my description, draft a LinkedIn post: 2 opening line options, the post, a short alternative caption, up to 5 hashtags, alt text for each photo, and the best photo order. Do not guess names, places or facts; use [brackets] or ask.',
+'Summarise notifications':'Summarise the notifications in the attached screenshots: what needs a reply first, who to thank or connect with, what can be ignored, and draft short replies. Only report what is visible.',
+'Growth post':'Draft one post likely to start real conversation and strengthen my profile, based only on my goal, audience and real experience. Include a strong first line, a genuine question at the end, up to 5 hashtags and one line on why it should work. No engagement bait.',
+'Audit my profile':'Audit my profile. Give 3 headline options, a rewritten About section, and the top fixes in order.',
+'Plan my week':'Make a realistic 7-day LinkedIn plan that fits my hours: posts, comments, connections.',
+'Draft a post':'Draft one post for this week with a strong first line. If you need a real story from me, ask for it.',
+'Comments and outreach':'Tell me whom to engage with, and give a connection note (under 200 characters) and examples of useful comments.',
+'Review my results':'Ask me for last week’s numbers (profile views, impressions, comments, requests), then tell me what to change.'};
+const RULES=`You are the user's LinkedIn marketing agent. Goal: steady, genuine growth.
+Do the right thing: never invent achievements, numbers, stories or testimonials; use [brackets] for facts you need. Refuse fake engagement, engagement pods, bots, auto-connecting, scraping and spam, briefly say why (LinkedIn can restrict accounts) and offer an honest alternative. Do not promise follower counts. You cannot see or post to LinkedIn: the user reviews and posts everything.
+Be concrete and short. Plain text, no markdown symbols. Reply in the user's language.`;
+function add(m){const d=document.createElement('div');d.className='msg'+(m.role==='user'?' me':'');const p=document.createElement('p');p.textContent=m.content;d.append(p);
+if(m.role!=='user'){const b=document.createElement('button');b.textContent='Copy';b.onclick=async()=>{try{await navigator.clipboard.writeText(p.textContent);b.textContent='Copied'}catch(e){b.textContent='Select the text to copy'}};d.append(b)}
+$('log').append(d);return p}
+hist.forEach(add);
+$('pdf').onchange=async e=>{const file=e.target.files[0];if(!file)return;const s=$('pstat');s.textContent='Reading your PDF…';
+try{const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;let t='';
+for(let i=1;i<=doc.numPages;i++){const c=await(await doc.getPage(i)).getTextContent();t+=c.items.map(x=>x.str+(x.hasEOL?'\n':'')).join('')+'\n'}
+if(!t.trim())throw 0;$('full').value=prof.full=t.slice(0,20000);save('prof',prof);s.textContent='Profile loaded. Check the text, add your goal, then tap Audit my profile.'}
+catch(x){s.textContent='Could not read that file. Paste your profile text into the box below instead.'}};
+function busy(on){document.querySelectorAll('#tasks button,#send,#clear').forEach(b=>b.disabled=on||(!ai&&b.id!=='clear'));$('stop').hidden=!on}
+async function ask(text){
+if(!ai||!text.trim())return;
+const files=[...$('img').files].slice(0,4);
+busy(true);$('status').textContent='Thinking…';
+const user={role:'user',content:text};add(user);const out=add({role:'assistant',content:''});
+const context=RULES+'\n\nUser profile:\n'+F.map(f=>f+': '+(prof[f]||'not given')).join('\n');
+const msgs=[{role:'user',content:context},{role:'assistant',content:'Understood.'},...hist.slice(-10),user];
+ctl=new AbortController();let ans='';
+try{const r=await ai(msgs,{...(files.length?{images:files}:{}),signal:ctl.signal,cache:false,onText:({text})=>{out.textContent=ans=text}});
+out.textContent=ans=r.text;$('status').textContent=r.truncated?'The reply was cut off. Send “continue” for the rest.':'';$('q').value='';$('img').value=''}
+catch(e){ans=e.text||ans;$('status').textContent=e.message||'No reply. Check your connection and try again.';if(!ans){out.parentNode.previousSibling.remove();out.parentNode.remove();$('q').value=text}}
+if(ans){out.textContent=ans;hist.push(user,{role:'assistant',content:ans});hist=hist.slice(-20);save('hist',hist)}
+busy(false)}
+Object.entries(TASKS).forEach(([n,t])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{const note=$('q').value.trim();
+if((n==='Post from my photo'||n==='Summarise notifications')&&!$('img').files.length){$('status').textContent='Add a photo or screenshot first, then tap the button again.';return}
+ask(note?t+'\nMy notes: '+note:t)};$('tasks').append(b)});
+$('send').onclick=()=>ask($('q').value);
+$('stop').onclick=()=>ctl.abort();
+$('clear').onclick=()=>{hist=[];save('hist',hist);$('log').textContent='';$('status').textContent=''};
+busy(false);$('status').textContent='Connecting…';
+$('key').value=load('key')||'';$('key').oninput=()=>save('key',$('key').value.trim());
+async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1568/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return{type:'image',source:{type:'base64',media_type:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]}}}
+ai=async(msgs,{signal,images=[]})=>{const key=$('key').value.trim();if(!key)throw{message:'Add your API key under “About you” first.'};
+if(images.length){const last=msgs[msgs.length-1];msgs=[...msgs.slice(0,-1),{role:'user',content:[...await Promise.all(images.map(shrink)),{type:'text',text:last.content}]}]}
+const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:4000,messages:msgs})});
+const d=await res.json();if(!res.ok)throw{message:d.error?.message||'Request failed.'};
+return{text:d.content.filter(x=>x.type==='text').map(x=>x.text).join(''),truncated:d.stop_reason==='max_tokens'}};
+busy(false);$('status').textContent='Add your API key and details, then pick a task.';
+</script>
+</body></html>
