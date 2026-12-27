@@ -32,7 +32,7 @@ button:disabled{opacity:.5;cursor:default}
 <h1>Your LinkedIn growth agent</h1>
 <section>
 <h2>About you</h2>
-<label>Claude API key (saved only on this device)<input id="key" type="password" autocomplete="off" placeholder="sk-ant-..."></label>
+<label>Gemini API key (saved only on this device)<input id="key" type="password" autocomplete="off" placeholder="Paste your Gemini key"></label>
 <label>Upload your LinkedIn profile PDF<input id="pdf" type="file" accept="application/pdf"></label>
 <p id="pstat" role="status" style="font-size:.85rem;color:var(--mute);margin:4px 0">On your LinkedIn profile (computer), choose More or Resources, then Save to PDF. Then add your goal below.</p>
 <label>Profile text (filled from the PDF, or paste it)<textarea id="full" rows="5"></textarea></label>
@@ -103,13 +103,16 @@ $('send').onclick=()=>ask($('q').value);
 $('stop').onclick=()=>ctl.abort();
 $('clear').onclick=()=>{hist=[];save('hist',hist);$('log').textContent='';$('status').textContent=''};
 busy(false);$('status').textContent='Connecting…';
-$('key').value=load('key')||'';$('key').oninput=()=>save('key',$('key').value.trim());
+$('key').value=load('gkey')||'';$('key').oninput=()=>save('gkey',$('key').value.trim());
 async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1568/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return{type:'image',source:{type:'base64',media_type:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]}}}
-ai=async(msgs,{signal,images=[]})=>{const key=$('key').value.trim();if(!key)throw{message:'Add your API key under “About you” first.'};
-if(images.length){const last=msgs[msgs.length-1];msgs=[...msgs.slice(0,-1),{role:'user',content:[...await Promise.all(images.map(shrink)),{type:'text',text:last.content}]}]}
-const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:4000,messages:msgs})});
+ai=async(msgs,{signal,images=[]})=>{const key=$('key').value.trim();if(!key)throw{message:'Add your Gemini key under “About you” first.'};
+const contents=msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+if(images.length)contents[contents.length-1].parts.unshift(...(await Promise.all(images.map(shrink))).map(i=>({inlineData:{mimeType:i.source.media_type,data:i.source.data}})));
+const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent',{method:'POST',signal,headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents})});
 const d=await res.json();if(!res.ok)throw{message:d.error?.message||'Request failed.'};
-return{text:d.content.filter(x=>x.type==='text').map(x=>x.text).join(''),truncated:d.stop_reason==='max_tokens'}};
+const c=d.candidates?.[0],text=(c?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join('');
+if(!text)throw{message:'Gemini returned no text. Try rewording your request.'};
+return{text,truncated:c.finishReason==='MAX_TOKENS'}};
 busy(false);$('status').textContent='Add your API key and details, then pick a task.';
 </script>
 </body></html>
